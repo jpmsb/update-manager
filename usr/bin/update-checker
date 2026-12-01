@@ -48,6 +48,31 @@ cleanup_expired_rpm_keys() {
 }
 
 
+GITHUB_API="https://api.github.com/repos/jpmsb/update-manager/releases/latest"
+
+# Installs a newer update-manager release from GitHub. Runs in the background;
+# any failure is ignored so it never affects the update checks.
+self_update_update_manager() {
+    local json tag rpm_url current tmp_rpm
+
+    json=$(curl -fsSL --proto =https --max-time 30 -A "update-manager-self-update" "$GITHUB_API") || return 0
+    tag=$(grep -o '"tag_name": *"[^"]*"' <<< "$json" | cut -d'"' -f4)
+    rpm_url=$(grep -o '"browser_download_url": *"https://github.com/jpmsb/update-manager/releases/download/[^"]*update-manager[^"]*\.rpm"' <<< "$json" | head -n1 | cut -d'"' -f4)
+    [ -n "$tag" ] && [ -n "$rpm_url" ] || return 0
+
+    current=$(rpm -q --qf '%{VERSION}' update-manager 2>/dev/null) || current=0
+    [ "$(printf '%s\n%s\n' "${tag#v}" "$current" | sort -V | tail -n1)" != "${tag#v}" ] && return 0
+    [ "${tag#v}" != "$current" ] || return 0
+
+    echo "[self-update] $current -> $tag"
+    tmp_rpm=$(mktemp /tmp/update-manager-XXXXXX.rpm)
+    curl -fsSL --proto =https --max-time 300 -A "update-manager-self-update" -o "$tmp_rpm" "$rpm_url" \
+        && rpm -U --quiet "$tmp_rpm" \
+        || echo "[self-update] Failed to update to $tag; continuing"
+    rm -f "$tmp_rpm"
+    return 0
+}
+
 # This script must be run as root
 if [ "$EUID" -ne 0 ]; then
   echo "This script must be run as root."
@@ -58,6 +83,10 @@ LOG_DIR="/var/log/update-checker"
 
 # Create the log directory if it doesn't exist
 mkdir -p "$LOG_DIR"
+
+# Self-update update-manager in the background so it never blocks the checks below
+self_update_update_manager &
+self_update_pid=$!
 
 # Clean up any expired RPM GPG keys before refreshing
 cleanup_expired_rpm_keys
@@ -196,3 +225,6 @@ else
   echo "Last run: $current_date" > "$LOG_DIR/run.log"
   echo "Status: No updates available" >> "$LOG_DIR/run.log"
 fi
+
+# Wait for the background self-update so systemd does not kill it on exit
+wait "$self_update_pid" 2>/dev/null || true

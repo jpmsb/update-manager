@@ -359,6 +359,7 @@ print(url)
 
     tmp_rpm=$(mktemp /tmp/update-manager-XXXXXX.rpm)
     if curl -fsSL -A "update-manager-self-update" -o "$tmp_rpm" "$rpm_url" \
+        && /usr/libexec/update-manager/verify-rpm "$tmp_rpm" >/dev/null 2>&1 \
         && rpm -U --quiet "$tmp_rpm"; then
         ok "$(msg self_ok) ($tag)"
     else

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Succeeds only if the RPM given as $1 is signed by the release key shipped in
+# /usr/share/update-manager/signing-key.asc. The key goes into a throwaway RPM
+# database, so the system keyring is never touched.
+set -euo pipefail
+export LC_ALL=C  # the verdict below is matched as text
+
+db="$(mktemp -d /var/tmp/update-manager-verify-XXXXXX)"
+trap 'rm -rf "$db"' EXIT
+rpmkeys --dbpath "$db" --import "${UPDATE_MANAGER_SIGNING_KEY:-/usr/share/update-manager/signing-key.asc}"
+
+# An unsigned package also exits 0 ("digests OK"), so match the whole verdict.
+# Reading from stdin keeps the file name out of the output.
+verdict="$(rpmkeys --dbpath "$db" --checksig - < "${1:?Usage: $0 <file.rpm>}" 2>&1 || true)"
+[ "${verdict#-: }" = "digests signatures OK" ] || { echo "verify-rpm: ${verdict#-: }" >&2; exit 1; }

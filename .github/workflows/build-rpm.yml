@@ -58,6 +58,26 @@ jobs:
           echo "Built $RPM_FILE"
         id: rpm
 
+      - name: Sign RPM
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_PASSPHRASE: ${{ secrets.RPM_SIGNING_PASSPHRASE }}
+          RPM_FILE: ${{ steps.rpm.outputs.rpm_file }}
+        run: |
+          set -euo pipefail
+          : "${RPM_SIGNING_KEY:?RPM_SIGNING_KEY is not set; refusing to publish an unsigned package}"
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm gnupg
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s' "$RPM_SIGNING_KEY" | gpg --batch --import
+          printf '%s' "$RPM_SIGNING_PASSPHRASE" > "$GNUPGHOME/pass"
+          KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '$1=="fpr"{print $10; exit}')"
+          rpmsign --define "__gpg /usr/bin/gpg" --define "_gpg_name $KEY_ID" \
+            --define "_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file $GNUPGHOME/pass" \
+            --addsign "$RPM_FILE"
+          # Fails if the RPM is not signed by the key shipped in the package.
+          UPDATE_MANAGER_SIGNING_KEY=usr/share/update-manager/signing-key.asc \
+            usr/libexec/update-manager/verify-rpm "$RPM_FILE"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

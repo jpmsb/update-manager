@@ -40,6 +40,10 @@ install -m 0755 usr/bin/update-viewer %{buildroot}/usr/bin/update-viewer
 install -m 0755 usr/bin/update-checker %{buildroot}/usr/bin/update-checker
 install -m 0755 usr/bin/update-system %{buildroot}/usr/bin/update-system
 install -m 0755 usr/bin/update-console %{buildroot}/usr/bin/update-console
+install -D -m 0755 usr/libexec/update-manager/verify-rpm \
+  %{buildroot}/usr/libexec/update-manager/verify-rpm
+install -D -m 0644 usr/share/update-manager/signing-key.asc \
+  %{buildroot}/usr/share/update-manager/signing-key.asc
 ln -s update-system %{buildroot}/usr/bin/atualizar-sistema
 
 install -m 0644 usr/lib/systemd/system/update-checker.service \
@@ -73,6 +77,8 @@ fi
 /usr/bin/update-system
 /usr/bin/update-console
 /usr/bin/atualizar-sistema
+/usr/libexec/update-manager/verify-rpm
+/usr/share/update-manager/signing-key.asc
 /usr/lib/systemd/system/update-checker.service
 /usr/lib/systemd/system/update-checker.timer
 /etc/xdg/autostart/update-viewer.desktop

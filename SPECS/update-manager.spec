@@ -9,7 +9,12 @@ Requires:       curl
 Requires:       python3
 Requires:       python3-PyQt6
 Requires:       python3-dbus-python
+Requires:       python3-gobject
 Requires:       PackageKit
+Requires:       gpg2
+Requires:       pkexec
+Requires:       procps
+Requires:       zypper
 BuildRequires:  gettext-tools
 BuildArch:      noarch
 

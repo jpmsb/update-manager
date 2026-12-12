@@ -3,7 +3,7 @@
 close_packagekit(){
     local signal_file=$1
     local timeout=$2
-    local rounds=$(echo "scale=0; $timeout / 0.1" | bc)
+    local rounds=$((timeout * 10))  # one round every 0.1 s
     local counter=0
 
     while [ "$counter" -lt "$rounds" ]; do
@@ -106,12 +106,12 @@ echo "Checking for updates..."
 zypper_list_updates_xml=$(zypper --xmlout list-updates)
 
 # Check if the XML output contains any updates
-packages_names=$(echo "$zypper_list_updates_xml" | xmlstarlet sel -t -m "//update" -v "@name" -n)
+update_count=$(python3 -c 'import sys, xml.etree.ElementTree as ET
+print(len(list(ET.parse(sys.stdin).iter("update"))))' <<< "$zypper_list_updates_xml")
 
-if [ -n "$packages_names" ]; then
+if [ "${update_count:-0}" -gt 0 ]; then
   # Run the dist-upgrade subcommand in dry-run mode
   # to check for package conflicts
-  update_count=$(echo "$packages_names" | wc -l)
   echo "Found $update_count updates available. Performing a dry-run dist-upgrade to check for conflicts..."
   zypper_dist_upgrade_dry_run_xml=$(zypper -n --xmlout dist-upgrade -y --dry-run --auto-agree-with-licenses)
   return_code=$?

@@ -21,6 +21,8 @@ cleanup_expired_rpm_keys() {
     local current_timestamp
     current_timestamp=$(date +%s)
     local expired_keys_found=0
+    local gpg_home
+    gpg_home=$(mktemp -d)
 
     echo "Checking for expired RPM GPG keys..."
 
@@ -29,7 +31,7 @@ cleanup_expired_rpm_keys() {
 
         local exp_info
         exp_info=$(rpm -q --qf '%{DESCRIPTION}\n' "$key" 2>/dev/null | \
-                   gpg --homedir /tmp --with-colons --show-keys 2>/dev/null | \
+                   gpg --homedir "$gpg_home" --with-colons --show-keys 2>/dev/null | \
                    awk -F: -v now="$current_timestamp" '($1=="pub" || $1=="sub") && ($2=="e" || ($7!="" && $7>0 && $7<=now)) {print $1, $2, $7; exit}')
 
         if [ -n "$exp_info" ]; then
@@ -41,6 +43,7 @@ cleanup_expired_rpm_keys() {
             expired_keys_found=1
         fi
     done < <(rpm -q gpg-pubkey --qf '%{NAME}-%{VERSION}-%{RELEASE}\n' 2>/dev/null)
+    rm -rf "$gpg_home"
 
     if [ "$expired_keys_found" -eq 1 ]; then
         echo "Expired keys removed. Subsequent repository refresh will re-import updated keys."

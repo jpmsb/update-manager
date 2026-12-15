@@ -3,8 +3,6 @@
 
 set -euo pipefail
 
-GITHUB_API="https://api.github.com/repos/jpmsb/update-manager/releases/latest"
-PACKAGE_NAME="update-manager"
 # Exit status of the last zypper upgrade, reported to the caller (update-console shows it).
 UPGRADE_RC=0
 # Set by update-console (--root --console): it reports the result itself.
@@ -272,23 +270,6 @@ for tag in re.finditer(r"<repo\b([^>]*)>", raw):
 PY
 }
 
-version_gt() {
-    local remote="$1" local_ver="$2"
-    python3 -c '
-import sys
-def parts(v):
-    out = []
-    for p in v.lstrip("vV").split("."):
-        try:
-            out.append(int(p))
-        except ValueError:
-            out.append(0)
-    return out
-remote, current = sys.argv[1], sys.argv[2]
-sys.exit(0 if parts(remote) > parts(current) else 1)
-' "$remote" "$local_ver"
-}
-
 stop_packagekit() {
     local timeout_sec="${1:-3}"
     local end=$((SECONDS + timeout_sec))
@@ -304,68 +285,22 @@ clear_zypp_lock() {
 }
 
 self_update_update_manager() {
-    # Quiet unless there is a real update to install.
+    local kind from to tag=""
     start_spin "$(msg checking_self)"
-
-    local json tag rpm_url current tmp_rpm
-    if ! json=$(curl -fsSL \
-        -A "update-manager-self-update" \
-        -H "Accept: application/vnd.github+json" \
-        "$GITHUB_API" 2>/dev/null); then
-        stop_spin
-        return 0
-    fi
-
-    tag=""
-    rpm_url=""
-    {
-        read -r tag
-        read -r rpm_url
-    } < <(
-        printf '%s' "$json" | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-tag = data.get("tag_name", "") or ""
-url = ""
-for a in data.get("assets", []):
-    name = a.get("name", "")
-    if name.endswith(".rpm") and "update-manager" in name:
-        url = a.get("browser_download_url", "") or ""
-        break
-print(tag)
-print(url)
-' 2>/dev/null || true
-    ) || true
-
-    if [ -z "${tag:-}" ] || [ -z "${rpm_url:-}" ]; then
-        stop_spin
-        return 0
-    fi
-
-    current=$(rpm -q --qf '%{VERSION}' "$PACKAGE_NAME" 2>/dev/null || true)
-    if [ -z "${current:-}" ]; then
-        current="0"
-    fi
-
-    if ! version_gt "$tag" "$current"; then
-        stop_spin
-        return 0
-    fi
-
+    while read -r kind from to; do
+        case "$kind" in
+            update)
+                stop_spin
+                phase "$(msg phase_self)"
+                tag=$to
+                upd "$(msg self_updating): $from → $to"
+                info "$(msg self_installing)…"
+                ;;
+            ok)   ok "$(msg self_ok) ($tag)" ;;
+            fail) err "$(msg self_fail)" ;;
+        esac
+    done < <(/usr/libexec/update-manager/self-update 2>/dev/null)
     stop_spin
-    phase "$(msg phase_self)"
-    upd "$(msg self_updating): $current → $tag"
-    info "$(msg self_installing)…"
-
-    tmp_rpm=$(mktemp /tmp/update-manager-XXXXXX.rpm)
-    if curl -fsSL -A "update-manager-self-update" -o "$tmp_rpm" "$rpm_url" \
-        && /usr/libexec/update-manager/verify-rpm "$tmp_rpm" >/dev/null 2>&1 \
-        && rpm -U --quiet --nosignature "$tmp_rpm"; then  # signature checked by verify-rpm
-        ok "$(msg self_ok) ($tag)"
-    else
-        err "$(msg self_fail)"
-    fi
-    rm -f "$tmp_rpm"
 }
 
 EXPIRED_KEYS_REMOVED=0

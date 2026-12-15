@@ -1,0 +1,44 @@
+#!/bin/bash
+# Installs a newer update-manager release from GitHub, if it is signed by the
+# release key. Always exits 0, so it never blocks the caller.
+#
+# Output: nothing when already up to date or GitHub is unreachable; otherwise
+#   update <current> <new>   a newer release was found
+#   ok | fail                the outcome of installing it
+set -uo pipefail
+
+url_prefix="https://github.com/jpmsb/update-manager/releases/download/"
+agent="update-manager-self-update"
+current=$(rpm -q --qf '%{VERSION}' update-manager 2>/dev/null) || current=0
+
+# "<tag> <rpm url>" of the latest release, only if it is newer than $current.
+read -r tag url < <(
+    curl -fsSL --proto =https --max-time 30 -A "$agent" \
+        https://api.github.com/repos/jpmsb/update-manager/releases/latest 2>/dev/null |
+    python3 -c '
+import json, sys
+def parts(v):
+    return [int(p) if p.isdigit() else 0 for p in v.lstrip("vV").split(".")]
+data = json.load(sys.stdin)
+tag = data.get("tag_name") or ""
+url = next((a.get("browser_download_url", "") for a in data.get("assets", [])
+            if a.get("name", "").endswith(".rpm") and "update-manager" in a["name"]), "")
+if tag and url.startswith(sys.argv[2]) and parts(tag) > parts(sys.argv[1]):
+    print(tag, url)
+' "$current" "$url_prefix" 2>/dev/null
+)
+[ -n "${tag:-}" ] || exit 0
+
+echo "update $current $tag"
+rpm_file=$(mktemp /tmp/update-manager-XXXXXX.rpm)
+trap 'rm -f "$rpm_file"' EXIT
+
+# rpm itself does not enforce signatures here (--nosignature only silences the
+# NOKEY warning), so verify-rpm is what protects the install: keep it first.
+if curl -fsSL --proto =https --max-time 300 -A "$agent" -o "$rpm_file" "$url" \
+    && "$(dirname "$0")/verify-rpm" "$rpm_file" \
+    && rpm -U --quiet --nosignature "$rpm_file"; then
+    echo ok
+else
+    echo fail
+fi

@@ -233,7 +233,6 @@ def load_config():
         print(f"[update-viewer] Arquivo de configuração criado em: {config_path}")
     
     config = {}
-    current_section = None
     
     try:
         with open(config_path, 'r', encoding='utf-8') as f:
@@ -247,7 +246,6 @@ def load_config():
                 
                 # Detecta seções [Section]
                 if line.startswith('[') and line.endswith(']'):
-                    current_section = line[1:-1]
                     continue
                 
                 # Processa chave = valor
@@ -311,13 +309,6 @@ def save_config(config_dict):
     config_dir = os.path.dirname(config_path)
     os.makedirs(config_dir, exist_ok=True)
     
-    # Lê o arquivo existente para preservar comentários e estrutura
-    lines = []
-    if os.path.exists(config_path):
-        with open(config_path, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
-    
-    # Cria um novo conteúdo preservando comentários quando possível
     output_lines = ["[General]\n"]
     
     # Mapeia chaves para seus comentários
@@ -693,7 +684,7 @@ class ConfigDialog(QDialog):
     
     def browse_xml_file(self):
         """Abre diálogo para selecionar arquivo XML."""
-        file_path, _ = QFileDialog.getOpenFileName(
+        file_path, _filter = QFileDialog.getOpenFileName(
             self, _("Selecionar arquivo XML"), "", _("XML Files (*.xml);;All Files (*)")
         )
         if file_path:
@@ -701,7 +692,7 @@ class ConfigDialog(QDialog):
     
     def browse_log_file(self):
         """Abre diálogo para selecionar arquivo de log."""
-        file_path, _ = QFileDialog.getSaveFileName(
+        file_path, _filter = QFileDialog.getSaveFileName(
             self, _("Selecionar arquivo de log"), "", _("Log Files (*.log);;All Files (*)")
         )
         if file_path:

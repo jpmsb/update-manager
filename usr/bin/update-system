@@ -502,7 +502,7 @@ find_update_console() {
     fi
     # Dev / unpackaged layout: console beside this script
     local script_dir
-    script_dir="$(CDPATH= cd -- "$(dirname -- "$(resolve_script_path)")" && pwd)"
+    script_dir="$(CDPATH='' cd -- "$(dirname -- "$(resolve_script_path)")" && pwd)"
     if [ -x "$script_dir/update-console" ]; then
         printf '%s\n' "$script_dir/update-console"
         return 0

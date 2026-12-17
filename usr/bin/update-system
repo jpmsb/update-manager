@@ -57,6 +57,11 @@ msg() {
         pt:refreshing_repos) echo "Atualizando metadados…" ;;
         pt:repos_done) echo "Metadados atualizados" ;;
         pt:repo_fail) echo "Falha ao atualizar metadados" ;;
+        pt:lock_wait) echo "Aguardando outro programa liberar o zypper" ;;
+        pt:repos_risk) echo "Sem esses repositórios, o zypper pode propor remover ou rebaixar pacotes." ;;
+        pt:continue_anyway) echo "Continuar mesmo assim?" ;;
+        pt:yes_no) echo "s/n" ;;
+        pt:cancelled) echo "Atualização cancelada." ;;
         pt:expired_key_removed) echo "Chave GPG expirada removida para renovação" ;;
         pt:phase_upgrade) echo "Sistema" ;;
         pt:proceeding) echo "zypper dist-upgrade — revise e confirme" ;;
@@ -81,6 +86,11 @@ Em sessão gráfica, abre o console próprio (update-console)." ;;
         es:refreshing_repos) echo "Actualizando metadatos…" ;;
         es:repos_done) echo "Metadatos actualizados" ;;
         es:repo_fail) echo "Error al actualizar metadatos" ;;
+        es:lock_wait) echo "Esperando a que otro programa libere zypper" ;;
+        es:repos_risk) echo "Sin esos repositorios, zypper puede proponer eliminar o degradar paquetes." ;;
+        es:continue_anyway) echo "¿Continuar de todos modos?" ;;
+        es:yes_no) echo "s/n" ;;
+        es:cancelled) echo "Actualización cancelada." ;;
         es:expired_key_removed) echo "Clave GPG caducada eliminada para renovación" ;;
         es:phase_upgrade) echo "Sistema" ;;
         es:proceeding) echo "zypper dist-upgrade — revise y confirme" ;;
@@ -105,6 +115,11 @@ En sesión gráfica, abre la consola integrada (update-console)." ;;
         de:refreshing_repos) echo "Metadaten werden aktualisiert…" ;;
         de:repos_done) echo "Metadaten aktualisiert" ;;
         de:repo_fail) echo "Metadaten konnten nicht aktualisiert werden" ;;
+        de:lock_wait) echo "Warte, bis ein anderes Programm zypper freigibt" ;;
+        de:repos_risk) echo "Ohne diese Repositorys kann zypper vorschlagen, Pakete zu entfernen oder herabzustufen." ;;
+        de:continue_anyway) echo "Trotzdem fortfahren?" ;;
+        de:yes_no) echo "j/n" ;;
+        de:cancelled) echo "Aktualisierung abgebrochen." ;;
         de:expired_key_removed) echo "Abgelaufener GPG-Schlüssel zur Erneuerung entfernt" ;;
         de:phase_upgrade) echo "System" ;;
         de:proceeding) echo "zypper dist-upgrade — prüfen und bestätigen" ;;
@@ -129,6 +144,11 @@ In einer grafischen Sitzung wird die eigene Konsole (update-console) geöffnet."
         ja:refreshing_repos) echo "メタデータを更新しています…" ;;
         ja:repos_done) echo "メタデータを更新しました" ;;
         ja:repo_fail) echo "メタデータの更新に失敗しました" ;;
+        ja:lock_wait) echo "他のプログラムが zypper を解放するのを待っています" ;;
+        ja:repos_risk) echo "これらのリポジトリがないと、zypper がパッケージの削除やダウングレードを提案する可能性があります。" ;;
+        ja:continue_anyway) echo "このまま続行しますか?" ;;
+        ja:yes_no) echo "y/n" ;;
+        ja:cancelled) echo "更新をキャンセルしました。" ;;
         ja:expired_key_removed) echo "更新のため期限切れの GPG 鍵を削除しました" ;;
         ja:phase_upgrade) echo "システム" ;;
         ja:proceeding) echo "zypper dist-upgrade — 内容を確認して続行してください" ;;
@@ -153,6 +173,11 @@ In einer grafischen Sitzung wird die eigene Konsole (update-console) geöffnet."
         *:refreshing_repos) echo "Refreshing metadata…" ;;
         *:repos_done) echo "Metadata refreshed" ;;
         *:repo_fail) echo "Failed to refresh metadata" ;;
+        *:lock_wait) echo "Waiting for another program to release zypper" ;;
+        *:repos_risk) echo "Without these repositories, zypper may propose removing or downgrading packages." ;;
+        *:continue_anyway) echo "Continue anyway?" ;;
+        *:yes_no) echo "y/n" ;;
+        *:cancelled) echo "Update cancelled." ;;
         *:expired_key_removed) echo "Expired GPG key removed for renewal" ;;
         *:phase_upgrade) echo "System" ;;
         *:proceeding) echo "zypper dist-upgrade — review and confirm" ;;
@@ -280,8 +305,34 @@ stop_packagekit() {
     done
 }
 
-clear_zypp_lock() {
-    echo "" > /run/zypp.pid
+# Waits while another program holds the zypper lock. An empty lock file or a dead
+# PID is not a lock (libzypp takes those over by itself), so the file is never touched.
+wait_for_zypper_lock() {
+    local pid name announced=0
+    while pid=$(head -n1 /run/zypp.pid 2>/dev/null) \
+        && [[ "$pid" =~ ^[0-9]+$ ]] && name=$(cat "/proc/$pid/comm" 2>/dev/null); do
+        if [ "$name" = packagekitd ]; then
+            pkill -9 -x packagekitd 2>/dev/null || true
+        elif [ "$announced" -eq 0 ]; then
+            warn "$(msg lock_wait): $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)(PID $pid)"
+            announced=1
+        fi
+        sleep 1
+    done
+}
+
+# Asks before upgrading with incomplete repositories. Anything but an explicit yes is a no.
+# The "question [y/n] (n):" shape is what update-console turns into buttons.
+confirm_incomplete_repos() {
+    local answer=""
+    warn "$(msg repos_risk)"
+    printf '  %s [%s] (n): ' "$(msg continue_anyway)" "$(msg yes_no)"
+    read -r answer || echo
+    case "${answer,,}" in
+        y|yes|s|sim|si|sí|j|ja) return 0 ;;
+    esac
+    info "$(msg cancelled)"
+    return 1
 }
 
 self_update_update_manager() {
@@ -342,6 +393,7 @@ refresh_repos() {
     local total=0
     local rc=0
 
+    REPOS_FAILED=0
     phase "$(msg phase_repos)"
     cleanup_expired_rpm_keys
     if [ "$EXPIRED_KEYS_REMOVED" -eq 1 ]; then
@@ -349,7 +401,7 @@ refresh_repos() {
     fi
     info "$(msg refreshing_repos)"
 
-    clear_zypp_lock
+    wait_for_zypper_lock
     stop_packagekit 3 &
     disown || true
     sleep 0.3
@@ -362,25 +414,32 @@ refresh_repos() {
 
     # Fallback: listing failed or empty — single global refresh with spinner.
     if [ "$total" -eq 0 ]; then
+        wait_for_zypper_lock
         start_spin "$(msg refreshing_repos)"
-        clear_zypp_lock
         set +e
         /usr/bin/zypper "${refresh_args[@]}" >/dev/null 2>&1
+        rc=$?
         set -e
         stop_spin
-        ok "$(msg repos_done)"
+        if [ "$rc" -ne 0 ]; then
+            REPOS_FAILED=1
+            warn "$(msg repo_fail)"
+        else
+            ok "$(msg repos_done)"
+        fi
         return 0
     fi
 
     for alias in "${repos[@]}"; do
         i=$((i + 1))
         draw_progress "$i" "$total" "$alias"
-        clear_zypp_lock
+        wait_for_zypper_lock
         set +e
         /usr/bin/zypper "${refresh_args[@]}" "$alias" >/dev/null 2>&1
         rc=$?
         set -e
         if [ "$rc" -ne 0 ]; then
+            REPOS_FAILED=1
             if [ "$USE_COLOR" -eq 1 ]; then
                 printf '\r\033[K'
             fi
@@ -391,7 +450,7 @@ refresh_repos() {
     if [ "$USE_COLOR" -eq 1 ]; then
         printf '\r\033[K'
     fi
-    ok "$(msg repos_done) ($total)"
+    [ "$REPOS_FAILED" -ne 0 ] || ok "$(msg repos_done) ($total)"
 }
 
 run_upgrade() {
@@ -400,7 +459,7 @@ run_upgrade() {
     info "$(msg proceeding)"
     echo
 
-    clear_zypp_lock
+    wait_for_zypper_lock
     set +e
     "${ZYPPER_UPGRADE[@]}"
     rc=$?
@@ -430,6 +489,9 @@ run_as_root() {
     self_update_update_manager
 
     refresh_repos
+    if [ "$REPOS_FAILED" -ne 0 ]; then
+        confirm_incomplete_repos || exit 1
+    fi
     run_upgrade
 
     rm -rf /var/tmp/rpm-tmp.* /var/tmp/zypp.*

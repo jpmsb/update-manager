@@ -669,17 +669,27 @@ class ConfigDialog(QDialog):
         # Um botão padrão tem cerca de 30-35px de altura
         buttons_height = 35
         
-        # Ajusta a janela para mostrar todo o conteúdo sem rolagem
-        # Altura = conteúdo + espaçamento (15) + botões + margens (10 topo + 10 inferior = 20)
-        self.scroll.setMinimumHeight(content_height)
-        self.scroll.setMaximumHeight(content_height)
-        dialog_height = content_height + 15 + buttons_height + 20  # +15 para espaçamento entre conteúdo e botões, +20 para margens superior e inferior
+        # A borda da área de rolagem também ocupa espaço; sem contá-la surgem barras à toa
+        frame = 2 * self.scroll.frameWidth()
         
-        # Largura = conteúdo + margens laterais (15 + 15 = 30)
-        dialog_width = content_width + 30
+        # Altura = conteúdo + borda + espaçamento (15) + botões + margens (10 topo + 10 inferior)
+        dialog_height = content_height + frame + 15 + buttons_height + 20
         
-        # Define o tamanho do diálogo
-        self.setMinimumSize(dialog_width, dialog_height)
+        # Largura = conteúdo + borda + margens laterais (15 + 15)
+        dialog_width = content_width + frame + 30
+        
+        # Limita à tela, com folga para a barra de título e o painel (no Wayland o
+        # availableGeometry não desconta o painel). Se não couber, a área rola.
+        available = self.screen().availableGeometry()
+        max_height = available.height() - 80
+        if dialog_height > max_height:
+            # A barra vertical rouba largura do conteúdo
+            dialog_width += self.scroll.verticalScrollBar().sizeHint().width()
+            dialog_height = max_height
+        dialog_width = min(dialog_width, available.width())
+        
+        # A altura mínima é baixa para que a janela possa ser encolhida
+        self.setMinimumSize(min(dialog_width, 450), min(dialog_height, 300))
         self.resize(dialog_width, dialog_height)
     
     def browse_xml_file(self):

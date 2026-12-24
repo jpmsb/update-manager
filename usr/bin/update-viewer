@@ -675,21 +675,19 @@ class ConfigDialog(QDialog):
         # Altura = conteúdo + borda + espaçamento (15) + botões + margens (10 topo + 10 inferior)
         dialog_height = content_height + frame + 15 + buttons_height + 20
         
-        # Largura = conteúdo + borda + margens laterais (15 + 15)
-        dialog_width = content_width + frame + 30
+        # Largura = conteúdo + borda + margens laterais (15 + 15) + barra vertical,
+        # reservada sempre para não surgir rolagem horizontal ao encolher a janela
+        scrollbar_width = self.scroll.verticalScrollBar().sizeHint().width()
+        dialog_width = content_width + frame + 30 + scrollbar_width
         
         # Limita à tela, com folga para a barra de título e o painel (no Wayland o
         # availableGeometry não desconta o painel). Se não couber, a área rola.
         available = self.screen().availableGeometry()
-        max_height = available.height() - 80
-        if dialog_height > max_height:
-            # A barra vertical rouba largura do conteúdo
-            dialog_width += self.scroll.verticalScrollBar().sizeHint().width()
-            dialog_height = max_height
         dialog_width = min(dialog_width, available.width())
+        dialog_height = min(dialog_height, available.height() - 80)
         
-        # A altura mínima é baixa para que a janela possa ser encolhida
-        self.setMinimumSize(min(dialog_width, 450), min(dialog_height, 300))
+        # Só a altura pode ser encolhida; a largura mínima é a do conteúdo
+        self.setMinimumSize(dialog_width, min(dialog_height, 300))
         self.resize(dialog_width, dialog_height)
     
     def browse_xml_file(self):
